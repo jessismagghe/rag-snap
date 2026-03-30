@@ -149,6 +149,8 @@ apps:
       # To access server over network socket
       - network
       - home
+      - network-bind
+      - desktop
     environment:
       RAG: $SNAP/bin/rag.sh
 
