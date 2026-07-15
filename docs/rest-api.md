@@ -306,6 +306,117 @@ websocket URL to dial for streamed tokens and `<think>` blocks.
 | `POST /1.0/search` | sync | Hybrid search |
 | `POST /1.0/chat` | async (ws) | Start an interactive chat session |
 | `POST /1.0/answer/batch` | async | Run a prepared batch manifest |
+| `GET /1.0/prompts`, `GET /1.0/prompts/{name}` | sync | Read the prompt templates |
+| `PUT /1.0/prompts/{name}` | sync | Customize a prompt template |
+| `DELETE /1.0/prompts/{name}` | sync | Reset a prompt to its built-in default |
+| `GET /1.0/status` | sync | Live service health, endpoints, and deployed models |
+| `GET /1.0/config` | sync | Read the configuration with layer provenance |
+| `PUT /1.0/config/{key}` | sync | Set a value in the user layer |
+| `DELETE /1.0/config/{key}` | sync | Revert a key to its package value |
 
 The full, authoritative contract is the generated [`rest-api.yaml`](../rest-api.yaml)
 OpenAPI specification at the repository root.
+
+---
+
+## Prompt templates
+
+Three templates drive generation: `chat_system_prompt` (interactive chat),
+`answer_system_prompt` (batch answering), and `source_rules` (the grounding block appended to a
+batch manifest's custom prompt). The daemon owns them, stores customizations in
+`$SNAP_COMMON/ragd/prompts.json`, and seeds every chat session and batch run it starts from that
+store — so a prompt saved here is what `rag-cli.rag chat`, `answer batch`, and the web UI all use.
+
+Each prompt is returned with its effective `value`, the built-in `default` it falls back to, and a
+`customized` flag, so a client can show the default for comparison and offer a meaningful reset
+without a second request.
+
+```bash
+# Read all three (in the order the CLI presents them).
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket \
+  http://localhost/1.0/prompts | jq '.metadata[] | {name, customized}'
+
+# Customize one.
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket -X PUT \
+  -H 'Content-Type: application/json' \
+  -d '{"value": "You are a terse assistant. Answer in one sentence."}' \
+  http://localhost/1.0/prompts/chat_system_prompt
+
+# Reset it to the built-in default (idempotent).
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket -X DELETE \
+  http://localhost/1.0/prompts/chat_system_prompt
+```
+
+Semantics worth knowing:
+
+- **Prompts are resolved when work starts.** A chat session or batch operation keeps the prompts
+  it began with; an edit applies to the *next* session or run, never to one already in flight.
+- **Empty values are rejected** (400). Resetting is an explicit `DELETE`, so clearing an editor
+  cannot silently discard a customization.
+- **A value equal to the default clears the override**, so `customized` never lies and a future
+  release's improved default is not shadowed by a stale identical copy.
+- **Only overrides are stored.** A prompt you never customized always resolves to the built-in
+  default of the installed release.
+- Prompts are machine-global, like knowledge bases: any caller authorized to reach the API can
+  change them.
+
+---
+
+## Status
+
+`GET /1.0/status` probes the three external services **at request time** and reports the daemon
+itself. It is the API behind the web UI's Status page and the analogue of `rag-cli.rag status`.
+
+Each service reports a `state` of `running`, `unreachable`, or `not configured` (no endpoint
+resolved — nothing is broken, nothing is configured), plus its resolved `endpoint`. Services
+degrade **independently**: an unreachable OpenSearch never fails the request or hides Tika's
+version. Probes run concurrently under a short timeout, so a fully-down stack answers in seconds.
+
+```bash
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket \
+  http://localhost/1.0/status | jq '.metadata'
+```
+
+Per-service detail:
+
+- **`opensearch`** — the configured embedding and rerank model IDs (`models`), and the models
+  OpenSearch actually has deployed (`deployed_models`, from `_plugins/_ml/models/_search` filtered
+  to `model_state: DEPLOYED`). Each configured model carries a `deployed` flag. **A configured
+  model ID that is not deployed breaks retrieval, and nothing else reports it until a search
+  fails** — this flag is how you see it. Fix it with `rag-cli.rag knowledge init`.
+- **`inference`** — the LLM model name the chat backend serves (`llm_model`).
+- **`tika`** — the Tika server version (`version`).
+- **`ragd`** — the API version and the enabled listeners (unix socket, and the loopback address
+  when the loopback listener is on). The localhost token is never included.
+
+## Configuration
+
+`GET /1.0/config` returns the effective configuration, sorted by key, each entry naming the
+`layer` it resolves from: `user` when an override exists, otherwise `package`. Deprecated keys are
+hidden, exactly as `rag-cli.rag get` hides them. An overridden entry also carries the
+`package_value` a revert would restore.
+
+Writes go to the **user** layer — the same override `sudo rag-cli.rag set <key>=<value>` writes —
+and follow the same rules: a key that does not already exist is rejected (the API overrides keys,
+it never creates them), and deprecated keys are read-only.
+
+```bash
+# Read the configuration with its layer provenance.
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket \
+  http://localhost/1.0/config | jq '.metadata.keys[] | {key, value, layer}'
+
+# Override a key (user layer).
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket -X PUT \
+  -H 'Content-Type: application/json' -d '{"value": "9000"}' \
+  http://localhost/1.0/config/chat.http.port
+
+# Revert it to the packaged value.
+sudo curl -s --unix-socket /var/snap/rag-cli/common/ragd/unix.socket -X DELETE \
+  http://localhost/1.0/config/chat.http.port
+```
+
+**Secrets never come back out.** The service credentials (`OPENSEARCH_USERNAME`,
+`OPENSEARCH_PASSWORD`, `CHAT_API_KEY`) are environment variables and are not config keys at all.
+The config keys that *are* secrets — any key whose last segment is `secret`, `password`, or
+`token`, today `gdrive.client.secret` — are redacted on read: the key is listed and stays
+writable, but its value is replaced with `<redacted>`. They are write-only through the API.

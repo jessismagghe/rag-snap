@@ -1,26 +1,56 @@
 "use client";
 
-// Sidebar is the Canonical-style dark navigation rail. Only "Chat" is wired up
-// today; the remaining entries are placeholders for features still to land and
-// render as disabled items. The dark-mode toggle lives in the footer.
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
-type IconName = "chat" | "prompt" | "knowledge" | "search" | "rfp";
+// Sidebar is the Canonical-style dark navigation rail. Sections that have
+// shipped render as real next/link routes with an active state; sections still
+// to land render as non-focusable placeholders with a "Soon" badge (foundation
+// §9: non-navigable items are never links or buttons). The dark-mode toggle
+// lives in the footer, and Status is pinned just above it.
+
+type IconName = "chat" | "prompt" | "knowledge" | "search" | "rfp" | "status" | "docs";
+
+// External documentation for the snap, opened in a new tab from the footer
+// (mirroring lxd-ui's bottom-of-rail Documentation link).
+const DOCS_URL = "https://github.com/jpnorenam/rag-snap/tree/main/docs";
 
 interface NavItem {
   id: string;
   label: string;
   icon: IconName;
-  active?: boolean;
-  disabled?: boolean;
+  href: string;
+  // enabled sections are links; the rest stay "Soon" placeholders until their
+  // change lands.
+  enabled?: boolean;
 }
 
+// Primary navigation, top → bottom (docs/ux/01-app-shell.md). Only Chat is a
+// live route today; flip `enabled` on as each section's change ships.
 const NAV_ITEMS: NavItem[] = [
-  { id: "chat", label: "Chat", icon: "chat", active: true },
-  { id: "prompts", label: "Prompts", icon: "prompt", disabled: true },
-  { id: "knowledge", label: "Knowledge Bases", icon: "knowledge", disabled: true },
-  { id: "search", label: "Search", icon: "search", disabled: true },
-  { id: "rfp", label: "Answer RFPs", icon: "rfp", disabled: true },
+  { id: "chat", label: "Chat", icon: "chat", href: "/", enabled: true },
+  { id: "knowledge", label: "Knowledge bases", icon: "knowledge", href: "/knowledge/" },
+  { id: "search", label: "Search", icon: "search", href: "/search/", enabled: true },
+  { id: "answer", label: "Answer RFPs", icon: "rfp", href: "/answer/" },
+  { id: "prompts", label: "Prompts", icon: "prompt", href: "/prompts/", enabled: true },
 ];
+
+// Status is a utility entry pinned to the bottom of the rail (above the toggle).
+const STATUS_ITEM: NavItem = {
+  id: "status",
+  label: "Status",
+  icon: "status",
+  href: "/status/",
+  enabled: true,
+};
+
+// normalizePath strips a trailing slash (but keeps root "/") so paths from
+// usePathname() compare equal regardless of the export's trailing-slash style.
+// basePath ("/ui") is already excluded from usePathname() values.
+function normalizePath(path: string): string {
+  if (path.length > 1 && path.endsWith("/")) return path.slice(0, -1);
+  return path;
+}
 
 interface Props {
   darkMode: boolean;
@@ -28,6 +58,9 @@ interface Props {
 }
 
 export default function Sidebar({ darkMode, onToggleDark }: Props) {
+  const pathname = usePathname();
+  const current = normalizePath(pathname ?? "/");
+
   return (
     <nav className="app-sidebar" aria-label="Main">
       <div className="app-sidebar__brand">
@@ -47,22 +80,25 @@ export default function Sidebar({ darkMode, onToggleDark }: Props) {
       <ul className="app-sidebar__nav">
         {NAV_ITEMS.map((item) => (
           <li key={item.id}>
-            <button
-              type="button"
-              className={`app-sidebar__item${item.active ? " is-active" : ""}`}
-              aria-current={item.active ? "page" : undefined}
-              disabled={item.disabled}
-              title={item.disabled ? "Coming soon" : undefined}
-            >
-              <NavIcon name={item.icon} />
-              <span className="app-sidebar__label">{item.label}</span>
-              {item.disabled && <span className="app-sidebar__soon">Soon</span>}
-            </button>
+            <NavEntry item={item} current={current} />
           </li>
         ))}
       </ul>
 
       <div className="app-sidebar__footer">
+        <a
+          href={DOCS_URL}
+          className="app-sidebar__item"
+          target="_blank"
+          rel="noreferrer noopener"
+          aria-label="Documentation (opens in a new tab)"
+          title="Documentation"
+        >
+          <NavIcon name="docs" />
+          <span className="app-sidebar__label">Documentation</span>
+          <ExternalIcon />
+        </a>
+        <NavEntry item={STATUS_ITEM} current={current} />
         <button
           type="button"
           onClick={onToggleDark}
@@ -86,6 +122,40 @@ export default function Sidebar({ darkMode, onToggleDark }: Props) {
         </button>
       </div>
     </nav>
+  );
+}
+
+// NavEntry renders a nav item as a link (shipped section) or a non-focusable
+// placeholder span (coming-soon section).
+function NavEntry({ item, current }: { item: NavItem; current: string }) {
+  if (!item.enabled) {
+    return (
+      <span
+        className={["app-sidebar__item", "app-sidebar__item--soon"].join(" ")}
+        aria-disabled="true"
+        // Names the section: in the collapsed 620px rail the label is hidden and
+        // the tooltip is all the user has to go on.
+        title={`${item.label} — coming soon`}
+      >
+        <NavIcon name={item.icon} />
+        <span className="app-sidebar__label">{item.label}</span>
+        <span className="app-sidebar__soon">Soon</span>
+      </span>
+    );
+  }
+
+  const active = normalizePath(item.href) === current;
+  const classes = ["app-sidebar__item", active ? "is-active" : ""].filter(Boolean).join(" ");
+  return (
+    <Link
+      href={item.href}
+      className={classes}
+      aria-current={active ? "page" : undefined}
+      title={item.label}
+    >
+      <NavIcon name={item.icon} />
+      <span className="app-sidebar__label">{item.label}</span>
+    </Link>
   );
 }
 
@@ -136,5 +206,39 @@ function NavIcon({ name }: { name: IconName }) {
           <path d="M14 2v6h6M9 15l2 2 4-4" />
         </svg>
       );
+    case "status":
+      return (
+        <svg {...common}>
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+        </svg>
+      );
+    case "docs":
+      return (
+        <svg {...common}>
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+        </svg>
+      );
   }
+}
+
+// ExternalIcon is the small arrow-out-of-box glyph marking a link that opens off
+// the app (in a new tab), pinned to the end of the row like the "Soon" badge.
+function ExternalIcon() {
+  return (
+    <svg
+      className="app-sidebar__external"
+      width={14}
+      height={14}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </svg>
+  );
 }

@@ -88,10 +88,11 @@ $sidebar-accent: #e95420; // Ubuntu orange
   color: rgba(255, 255, 255, 0.85);
   font-size: 0.9375rem;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color 0.1s ease-in-out;
 
-  &:hover:not(:disabled) {
+  &:not(.app-sidebar__item--soon):hover {
     background-color: rgba(255, 255, 255, 0.1);
     color: #fff;
   }
@@ -102,7 +103,8 @@ $sidebar-accent: #e95420; // Ubuntu orange
     color: #fff;
   }
 
-  &:disabled {
+  // Coming-soon placeholders: inert, muted, non-focusable spans.
+  &--soon {
     color: rgba(255, 255, 255, 0.4);
     cursor: not-allowed;
   }
@@ -133,6 +135,17 @@ $sidebar-accent: #e95420; // Ubuntu orange
   border-radius: 0.75rem;
   background-color: rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.6);
+}
+
+// Trailing external-link glyph on the Documentation entry: muted, brightens with
+// the row on hover.
+.app-sidebar__external {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.5);
+
+  .app-sidebar__item:hover & {
+    color: #fff;
+  }
 }
 
 .app-sidebar__footer {
@@ -192,7 +205,8 @@ $sidebar-accent: #e95420; // Ubuntu orange
 
   .app-sidebar__title,
   .app-sidebar__label,
-  .app-sidebar__soon {
+  .app-sidebar__soon,
+  .app-sidebar__external {
     display: none;
   }
 
@@ -219,19 +233,55 @@ $sidebar-accent: #e95420; // Ubuntu orange
   font-size: 0.875rem;
 }
 
-.chat__status-dot {
+// Generalized status dot: shared by the chat connection status and the
+// operations panel rows. State modifiers map to Vanilla border tokens so the
+// colors track the theme.
+.app-status-dot {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
   flex-shrink: 0;
   background-color: var(--vf-color-border-low-contrast);
 
+  // Chat connection states.
   &.is-connected {
     background-color: var(--vf-color-border-positive);
   }
 
   &.is-error {
     background-color: var(--vf-color-border-negative);
+  }
+
+  // Operation states (caution=running, positive=succeeded, negative=failed,
+  // muted=cancelled).
+  &.is-running {
+    background-color: var(--vf-color-border-caution);
+  }
+
+  &.is-succeeded {
+    background-color: var(--vf-color-border-positive);
+  }
+
+  &.is-failed {
+    background-color: var(--vf-color-border-negative);
+  }
+
+  &.is-cancelled {
+    background-color: var(--vf-color-text-muted);
+  }
+
+  // Service health states (status page). Kept distinct from the operation
+  // states above: a reachable service is positive, not caution.
+  &.is-reachable {
+    background-color: var(--vf-color-border-positive);
+  }
+
+  &.is-unreachable {
+    background-color: var(--vf-color-border-negative);
+  }
+
+  &.is-unconfigured {
+    background-color: var(--vf-color-text-muted);
   }
 }
 
@@ -305,6 +355,701 @@ $sidebar-accent: #e95420; // Ubuntu orange
 }
 
 .kb-selector__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   font-size: 0.875rem;
   color: var(--vf-color-text-muted);
+}
+
+.chat__history-toggle {
+  margin-right: 0.5rem;
+}
+
+// ---------------------------------------------------------------------------
+// Chat: slash-command hints and saved-chat history panel
+// ---------------------------------------------------------------------------
+
+.chat__composer-wrap {
+  position: sticky;
+  bottom: 0;
+  background-color: var(--vf-color-background-default);
+}
+
+// Filtering hint list shown above the composer while typing a slash command.
+.chat-hints {
+  list-style: none;
+  margin: 0 0 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--vf-color-border-low-contrast);
+  border-radius: 0.25rem;
+  background-color: var(--vf-color-background-alt);
+}
+
+.chat-hints__item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.125rem;
+  cursor: pointer;
+
+  &.is-active {
+    background-color: var(--vf-color-background-hover);
+  }
+}
+
+.chat-hints__name {
+  font-family: unquote(vanilla-framework.$font-monospace);
+}
+
+.chat-hints__syntax {
+  font-size: 0.875rem;
+}
+
+// Saved-chat history panel: anchored to the top-right, above the chat content.
+.chat-history {
+  position: fixed;
+  top: 3.5rem;
+  right: 1rem;
+  z-index: 40;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  display: flex;
+  flex-direction: column;
+  padding: 1rem;
+  border: 1px solid var(--vf-color-border-low-contrast);
+  border-radius: 0.25rem;
+  background-color: var(--vf-color-background-default);
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.2);
+}
+
+.chat-history__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.chat-history__close {
+  padding: 0;
+}
+
+.chat-history__search {
+  margin-bottom: 0.75rem;
+}
+
+.chat-history__body {
+  overflow-y: auto;
+  min-height: 3rem;
+}
+
+.chat-history__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chat-history__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--vf-color-border-low-contrast);
+}
+
+.chat-history__resume {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.375rem 0.5rem;
+  border: none;
+  border-radius: 0.125rem;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--vf-color-background-hover);
+  }
+}
+
+.chat-history__title {
+  font-weight: 400;
+}
+
+.chat-history__meta {
+  display: block;
+}
+
+.chat-history__delete {
+  flex: 0 0 auto;
+  padding: 0.25rem;
+}
+
+// ---------------------------------------------------------------------------
+// Shared primitives (components/common)
+// ---------------------------------------------------------------------------
+
+.app-spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+  padding: 1.5rem 1rem;
+}
+
+.app-empty__icon {
+  color: var(--vf-color-text-muted);
+  line-height: 0;
+}
+
+.app-empty__headline {
+  font-weight: 400;
+}
+
+.app-empty__guidance {
+  max-width: 28rem;
+}
+
+// The CLI-equivalent command: full width of the empty state, left-aligned so the
+// command reads as a command rather than as prose.
+.app-empty__command {
+  width: 100%;
+  max-width: 28rem;
+  margin: 0.5rem 0 0;
+  text-align: left;
+}
+
+.app-empty__action {
+  margin-top: 0.5rem;
+}
+
+// Confirm modal footer: right-aligned actions.
+.app-modal {
+  .p-modal__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Operations indicator & panel  --- ops ---
+// ---------------------------------------------------------------------------
+
+.app-ops {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.app-ops__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+
+  i {
+    display: inline-flex;
+    line-height: 0;
+  }
+}
+
+.app-ops__count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+}
+
+.app-ops-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  width: 22rem;
+  max-width: 90vw;
+  max-height: 70vh;
+  overflow-y: auto;
+  background-color: var(--vf-color-background-alt);
+  border: 1px solid var(--vf-color-border-default);
+  border-radius: 0.25rem;
+  // Vanilla's own elevation, so the card lifts correctly in both themes.
+  box-shadow: vanilla-framework.$box-shadow;
+}
+
+.app-ops-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-ops-panel__empty {
+  padding: 0.5rem;
+}
+
+.app-ops-row {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--vf-color-border-default);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.app-ops-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app-ops-row__desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.app-ops-row__time {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.app-ops-row__actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.app-ops-row__dismiss {
+  padding: 0 0.4rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.app-ops-row__note {
+  margin-top: 0.25rem;
+  padding-left: 1rem;
+}
+
+.app-ops-row__error {
+  margin-top: 0.25rem;
+  padding-left: 1rem;
+  color: var(--vf-color-border-negative);
+}
+
+.app-ops-row__progress {
+  margin-top: 0.4rem;
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background-color: var(--vf-color-border-low-contrast);
+  overflow: hidden;
+}
+
+.app-ops-row__progress-bar {
+  height: 100%;
+  background-color: var(--vf-color-border-caution);
+  transition: width 0.2s ease-in-out;
+}
+
+// ---------------------------------------------------------------------------
+// Prompts page  --- prompts ---
+// ---------------------------------------------------------------------------
+
+.prompts__intro {
+  margin-bottom: 1rem;
+}
+
+.prompts__skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.prompt-card {
+  padding: 1rem;
+  margin-bottom: 1rem;
+  background-color: var(--vf-color-background-alt);
+  border: 1px solid var(--vf-color-border-default);
+  border-radius: 0.25rem;
+}
+
+// Skeleton: the same height a collapsed card occupies, so nothing shifts when
+// the real prompts land.
+.prompt-card--skeleton {
+  height: 14rem;
+}
+
+.prompt-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.prompt-card__title {
+  margin-bottom: 0.25rem;
+}
+
+.prompt-card__description {
+  margin-bottom: 0;
+}
+
+// Collapsed preview: the first lines of the effective prompt, faded out at the
+// bottom. The fade is a mask (not a colour gradient) so it needs no token and
+// works unchanged in both themes.
+.prompt-card__preview {
+  margin: 0.75rem 0 0;
+  max-height: 7rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 100%) 55%, rgb(0 0 0 / 0%) 100%);
+
+  .p-code-snippet__block {
+    margin-bottom: 0;
+  }
+}
+
+.prompt-card__editor {
+  width: 100%;
+  min-height: 24rem;
+  // Match the read-only snippet the editor replaces (Vanilla's own code stack).
+  font-family: unquote(vanilla-framework.$font-monospace);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.prompt-card__default {
+  margin-bottom: 1rem;
+
+  summary {
+    cursor: pointer;
+  }
+
+  .p-code-snippet {
+    margin-top: 0.5rem;
+  }
+}
+
+.prompt-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+// Reset is a quiet, right-aligned action: it is not the point of the card, and
+// it is guarded by a confirm dialog.
+.prompt-card__reset {
+  margin-left: auto;
+}
+
+// ---------------------------------------------------------------------------
+// Status & configuration
+// ---------------------------------------------------------------------------
+
+.status__zone {
+  margin-bottom: 2.5rem;
+}
+
+.status__zone-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.status__zone-title {
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vf-color-text-muted);
+  margin-bottom: 1rem;
+}
+
+.status__refresh {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+// Cards sit on a responsive grid: one column when the rail collapses, two when
+// there is room. The page itself never scrolls horizontally.
+.status__services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-card {
+  padding: 1rem;
+  background-color: var(--vf-color-background-alt);
+  border: 1px solid var(--vf-color-border-default);
+  border-radius: 0.125rem;
+  margin: 0;
+}
+
+.status-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.status-card__title {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.status-card__state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.status-card__role {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.status-card__endpoint .p-code-snippet__block {
+  font-size: 0.75rem;
+}
+
+// The diagnostic shown on an unreachable service: what to check next.
+.status-card__hint {
+  margin: 0.75rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--vf-color-border-caution);
+  color: var(--vf-color-text-muted);
+}
+
+.status-card__detail {
+  margin-top: 1rem;
+}
+
+.status-card__detail-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vf-color-text-muted);
+  margin: 0 0 0.5rem;
+}
+
+.status-card__model {
+  margin-bottom: 0.75rem;
+
+  .p-code-snippet__block {
+    font-size: 0.75rem;
+  }
+}
+
+// A configured model that OpenSearch has not deployed: retrieval is broken and
+// nothing else says so, so it is called out rather than left to be inferred.
+.status-card__warning {
+  margin: 0.5rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--vf-color-border-negative);
+  color: var(--vf-color-text-muted);
+}
+
+.status-card__models {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    margin-bottom: 0.25rem;
+  }
+}
+
+.status-card__model-name {
+  font-family: unquote(vanilla-framework.$font-monospace);
+  word-break: break-all;
+}
+
+.status-card__line {
+  margin: 0 0 0.25rem;
+  word-break: break-all;
+}
+
+// A worked example of setting a key, sitting above the editable table.
+.status__config-example {
+  margin-bottom: 1.5rem;
+
+  p {
+    margin-bottom: 0.5rem;
+  }
+
+  .p-code-snippet {
+    max-width: 32rem;
+  }
+}
+
+.status__filter {
+  max-width: 24rem;
+  margin-bottom: 1rem;
+}
+
+// Wide tables scroll inside their own wrapper, never the page.
+.config-table__wrapper {
+  overflow-x: auto;
+}
+
+.config-table {
+  width: 100%;
+  // Honour the column widths below rather than letting content (a long value or
+  // an endpoint) stretch a column past its share.
+  table-layout: fixed;
+
+  td,
+  th {
+    vertical-align: top;
+  }
+}
+
+.config-table__key code {
+  word-break: break-all;
+}
+
+// Value gets the room: it holds what the user is here to read and edit. Layer and
+// the controls need only fit a chip and two buttons, so they take fixed widths and
+// hand the rest of the table back to Value.
+.config-table__col--key {
+  width: 30%;
+}
+
+.config-table__col--value {
+  width: auto;
+}
+
+.config-table__col--layer {
+  width: 6rem;
+}
+
+.config-table__col--actions {
+  width: 7rem;
+}
+
+.config-table__shown {
+  word-break: break-all;
+}
+
+.config-table__redacted {
+  color: var(--vf-color-text-muted);
+  letter-spacing: 0.125em;
+}
+
+.config-table__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.config-table__controls {
+  display: flex;
+  gap: 0.25rem;
+  justify-content: flex-end;
+}
+
+// ---------------------------------------------------------------------------
+// Search page  --- search ---
+// ---------------------------------------------------------------------------
+
+.search__bar {
+  margin-bottom: 1rem;
+}
+
+// Scope row: KB chips + the Results (top-k) select, wrapping on narrow widths.
+.search__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.search__scope-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--vf-color-text-muted);
+}
+
+.search__scope-hint {
+  color: var(--vf-color-text-muted);
+}
+
+.search__topk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+
+  select {
+    margin-bottom: 0;
+    min-width: 4.5rem;
+  }
+}
+
+.search__count {
+  min-height: 1.25rem; // reserve the line so announcing results doesn't shift layout
+}
+
+.search__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-result {
+  padding: 1rem;
+  background-color: var(--vf-color-background-alt);
+  border: 1px solid var(--vf-color-border-default);
+  border-radius: 0.125rem;
+  margin-bottom: 1rem;
+}
+
+.search-result__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.search-result__source {
+  word-break: break-all;
+}
+
+// Score sits right-aligned in the header; tabular digits keep ranks comparable.
+.search-result__score {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// Full chunk text, paragraph breaks preserved, never truncated. Long unbroken
+// tokens wrap rather than forcing the page to scroll horizontally.
+.search-result__body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.75rem 0;
+}
+
+.search-result__footer {
+  margin: 0;
+  word-break: break-all;
 }
